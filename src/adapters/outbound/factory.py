@@ -5,6 +5,7 @@ import os
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SqliteIncidentRepository
 from src.application.ports import IncidentRepositoryPort
+from src.application.services import IncidentService
 
 DEFAULT_DATABASE_URL = "sqlite:///:memory:"
 SQLITE_URL_PREFIX = "sqlite:///"
@@ -28,6 +29,15 @@ def create_incident_repository() -> IncidentRepositoryPort:
     """Selecciona el adaptante saliente a partir de `DATABASE_URL` (wrapper de compatibilidad)."""
     database_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
     return create_repository(database_url)
+
+
+def create_incident_service() -> IncidentService:
+    """Compone `IncidentService` con el repositorio saliente a partir de `DATABASE_URL`.
+
+    Punto de composición para adaptadores primarios (HTTP, CLI, MCP): ningún
+    adaptador construye repositorios concretos ni lee `DATABASE_URL` directamente.
+    """
+    return IncidentService(incident_repository=create_incident_repository())
 
 
 def _resolve_sqlite_path(database_url: str) -> str:
