@@ -510,6 +510,8 @@ def test_mcp_tools_invocacion_directa_offline(monkeypatch: pytest.MonkeyPatch) -
         "rationale",
         "is_duplicate",
         "duplicate_of",
+        "strategy",
+        "similar_incident_ids",
     }
     assert created_3201["incident_id"] == INC_3201_ID
     assert created_3201["is_duplicate"] is False
@@ -532,6 +534,8 @@ def test_mcp_tools_invocacion_directa_offline(monkeypatch: pytest.MonkeyPatch) -
         "recommended_team",
         "duplicate_group_key",
         "rationale",
+        "strategy",
+        "similar_incident_ids",
     }
     assert triaged["incident_id"] == "INC-TRIAGE"
     assert triaged["severity"] == "P0"

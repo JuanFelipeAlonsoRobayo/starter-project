@@ -153,7 +153,7 @@ class LangGraphDuplicateDetector(DuplicateDetectorPort):
             result = final.get("result")
             if isinstance(result, DuplicateDetectionResult):
                 return result
-        except Exception as exc:  # noqa: BLE001 - el grafo no debe abortar la creación
+        except Exception as exc:  # el grafo no debe abortar la creación
             _log.warning("error en grafo de duplicados; fallback heurístico: %s", exc)
         return replace(
             self._fallback_detector.detect_open_duplicates(
@@ -200,7 +200,7 @@ class LangGraphDuplicateDetector(DuplicateDetectorPort):
                 exclude_incident_id=state["incident_id"],
                 min_similarity=SEMANTIC_MIN_SIMILARITY,
             )
-        except Exception as exc:  # noqa: BLE001 - cualquier excepción del store -> fallback
+        except Exception as exc:  # cualquier excepción del store -> fallback
             _log.warning("error en store semántico; fallback heurístico: %s", exc)
             return {"candidates": [], "candidate_ids": [], "error": f"semantic_store_error: {exc}"}
 
@@ -251,7 +251,7 @@ class LangGraphDuplicateDetector(DuplicateDetectorPort):
                     candidate_ids=candidate_ids,
                 ),
             }
-        except Exception as exc:  # noqa: BLE001 - excepción/timeout -> fallback
+        except Exception as exc:  # excepción/timeout -> fallback
             _log.warning("error verificando duplicados con LLM; fallback heurístico: %s", exc)
             return {"error": f"verifier_error: {exc}"}
 

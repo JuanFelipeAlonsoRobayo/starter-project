@@ -10,6 +10,7 @@ from src.application.ports import (
     DuplicateDetectorPort,
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
+    TriageClassifierPort,
 )
 from src.domain.active_summary import (
     ActiveIncidentSummary,
@@ -56,6 +57,8 @@ class IncidentCreationResult:
     rationale: str
     is_duplicate: bool
     duplicate_of: List[str]
+    strategy: str = "heuristic"
+    similar_incident_ids: tuple[str, ...] = ()
 
 
 class IncidentNotFoundError(Exception):
@@ -74,10 +77,12 @@ class IncidentService:
         incident_repository: Optional[IncidentRepositoryPort] = None,
         semantic_store: Optional[IncidentSemanticSearchPort] = None,
         duplicate_detector: Optional[DuplicateDetectorPort] = None,
+        triage_classifier: Optional[TriageClassifierPort] = None,
     ) -> None:
         self._incident_repository = incident_repository
         self._semantic_store = semantic_store
         self._duplicate_detector = duplicate_detector
+        self._triage_classifier = triage_classifier
 
     def check_health(self) -> bool:
         """Verifica el estado de operación del repositorio saliente."""
@@ -110,14 +115,18 @@ class IncidentService:
         if resolved_status not in get_args(IncidentStatus):
             raise ValidationError("INVALID_STATUS", "status no es un estado válido.")
 
-        resolved_id = (
-            incident_id.strip()
-            if incident_id and incident_id.strip()
-            else f"INC-{uuid4().hex[:8]}"
-        )
+        # Validación ANTES de `triage_classifier` / `IncidentSemanticSearchPort` /
+        # `retrieve_similar_incidents` / `RuleBasedTriageClassifier`. `incident_id`
+        # provisto no vacío tras `strip`; `None`/omitido => autogenera; no `raw_text` echo.
+        if incident_id is not None:
+            if not isinstance(incident_id, str) or not incident_id.strip():
+                raise ValidationError("EMPTY_INCIDENT_ID", "incident_id no puede estar vacío.")
+            resolved_id = incident_id.strip()
+        else:
+            resolved_id = f"INC-{uuid4().hex[:8]}"
         resolved_created_at = self._resolve_creation_time(created_at)
 
-        triage = classify_incident_report(resolved_id, clean_raw_text)
+        triage = self._classify(resolved_id, clean_raw_text)
         incident = Incident(
             incident_id=resolved_id,
             title=title.strip(),
@@ -160,7 +169,7 @@ class IncidentService:
                     component=incident.component,
                     status=resolved_status,
                 )
-            except Exception as exc:  # noqa: BLE001 - indexación best-effort; no aborta la creación
+            except Exception as exc:  # indexación best-effort; no aborta la creación
                 print(
                     f"[IncidentOps] aviso: no se pudo indexar {resolved_id} "
                     f"en el store semántico: {exc}",
@@ -176,6 +185,8 @@ class IncidentService:
             rationale=triage.rationale,
             is_duplicate=is_duplicate,
             duplicate_of=duplicate_of,
+            strategy=triage.strategy,
+            similar_incident_ids=triage.similar_incident_ids,
         )
 
     def search_similar_incidents(
@@ -226,21 +237,34 @@ class IncidentService:
             ) from exc
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
-        """Valida el reporte y delega su clasificación en el dominio."""
-        if not incident_id or not incident_id.strip():
+        """Valida el reporte (antes de IA) y delega en `TriageClassifierPort`.
+
+        `incident_id` no vacío tras `strip` (`EMPTY_INCIDENT_ID`); `raw_text` no
+        vacío tras `strip` (`EMPTY_RAW_TEXT`); `MAX_RAW_TEXT_LENGTH` tras
+        `strip` (`RAW_TEXT_TOO_LONG`). No persiste. No `raw_text` echo. Sin
+        `triage_classifier` => baseline pura `classify_incident_report`,
+        `strategy="heuristic"`, `similar_incident_ids=()`, `consistency_ratio=1.0`.
+        """
+        if not isinstance(incident_id, str) or not incident_id.strip():
             raise ValidationError("EMPTY_INCIDENT_ID", "incident_id no puede estar vacío.")
 
-        clean_raw_text = raw_text.strip()
-        if not clean_raw_text:
+        if not isinstance(raw_text, str) or not raw_text.strip():
             raise ValidationError("EMPTY_RAW_TEXT", "raw_text no puede estar vacío.")
 
+        clean_raw_text = raw_text.strip()
         if len(clean_raw_text) > MAX_RAW_TEXT_LENGTH:
             raise ValidationError(
                 "RAW_TEXT_TOO_LONG",
                 f"raw_text no puede superar {MAX_RAW_TEXT_LENGTH} caracteres.",
             )
 
-        return classify_incident_report(incident_id=incident_id, raw_text=clean_raw_text)
+        return self._classify(incident_id=incident_id.strip(), raw_text=clean_raw_text)
+
+    def _classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        """`triage_classifier.classify` si está inyectado; si no, baseline pura."""
+        if self._triage_classifier is not None:
+            return self._triage_classifier.classify(incident_id=incident_id, raw_text=raw_text)
+        return classify_incident_report(incident_id=incident_id, raw_text=raw_text)
 
     def summarize_active_incidents(
         self,

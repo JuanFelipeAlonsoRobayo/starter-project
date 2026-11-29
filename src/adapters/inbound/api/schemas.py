@@ -18,7 +18,13 @@ class TriageRequest(BaseModel):
 
 
 class TriageResponse(BaseModel):
-    """Objeto de salida compartido con el CLI."""
+    """Objeto de salida compartido con el CLI.
+
+    Aditivo H006: `strategy` (`heuristic`/`langgraph_agent`/`heuristic_fallback`,
+    minúscula) + `similar_incident_ids` (lista JSON ≤3, `[]`, real, no `None`).
+    No `triage_strategy`; no `raw_text`; no `consistency_ratio` añadido; no
+    `is_duplicate`/`duplicate_of`; no `title`/`status`/`created_at`.
+    """
 
     incident_id: str
     severity: SeverityLevel
@@ -26,6 +32,8 @@ class TriageResponse(BaseModel):
     recommended_team: RecommendedTeam
     duplicate_group_key: str
     rationale: str
+    strategy: str = "heuristic"
+    similar_incident_ids: List[str] = []
 
 
 class CreateIncidentRequest(BaseModel):
@@ -51,6 +59,8 @@ class IncidentCreatedResponse(BaseModel):
     rationale: str
     is_duplicate: bool
     duplicate_of: List[str]
+    strategy: str = "heuristic"
+    similar_incident_ids: List[str] = []
 
 
 class SLAEvaluationResponse(BaseModel):

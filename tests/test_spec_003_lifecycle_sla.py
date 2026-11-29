@@ -23,6 +23,8 @@ CREATION_KEYS = {
     "rationale",
     "is_duplicate",
     "duplicate_of",
+    "strategy",
+    "similar_incident_ids",
 }
 SLA_KEYS = {
     "incident_id",

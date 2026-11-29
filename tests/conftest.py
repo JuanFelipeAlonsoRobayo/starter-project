@@ -1,10 +1,23 @@
 """Fixtures compartidos para las pruebas de aceptación BDD de IncidentOps."""
 
+import os
+
+# Garantiza aislamiento offline antes de importar `app.py` (que evalúa `create_app()`).
+os.environ.pop("DATABASE_URL", None)
+os.environ.pop("GEMINI_API_KEY", None)
+
 from fastapi.testclient import TestClient
 import pytest
 from typer.testing import CliRunner
 
 from src.adapters.inbound.api.app import create_app
+
+
+@pytest.fixture(autouse=True)
+def _isolate_offline_test_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Garantiza pruebas 100% offline aunque el shell tenga `.env` exportado."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
 
 @pytest.fixture()

@@ -8,6 +8,7 @@ Hitos de evolución del producto y su operación, ordenados por valor entregado.
 | **H002 — Resumen de incidentes activos** | Consultar el estado operativo actual de los incidentes. | Incidentes activos, incumplimientos de SLA y filtrado por componente visibles desde web y terminal. |
 | **H003 — Ciclo de vida, duplicados y SLA** | Registrar incidentes entrantes de forma persistente y auditar su cumplimiento. | Historial consultable, alerta de equivalentes abiertos y SLA auditable en cualquier instante de referencia. |
 | **H004 — Persistencia dedicada y runtime en contenedores** | Hacer reproducible la ejecución del servicio y su entorno de datos. | Arranque en contenedores con base de datos relacional dedicada y verificación real de conectividad operativa. |
+| **Hito 006 — Triaje Agéntico con Respaldo Determinista** | Sustituir las reglas literales de severidad, componente, equipo y clave de correlación por un agente inteligente que usa incidentes similares como referencia, preservando el motor determinista como respaldo automático. | Triaje agéntico con historial similar y fallback determinista automático disponible en REST, CLI y MCP. |
 
 ## Secuencia propuesta
 

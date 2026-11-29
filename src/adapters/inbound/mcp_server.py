@@ -87,6 +87,8 @@ def _result_payload(result: TriageResult) -> dict[str, Any]:
         "recommended_team": result.recommended_team,
         "duplicate_group_key": result.duplicate_group_key,
         "rationale": result.rationale,
+        "strategy": result.strategy,
+        "similar_incident_ids": list(result.similar_incident_ids),
     }
 
 
@@ -122,6 +124,8 @@ def _incident_created_payload(result: IncidentCreationResult) -> dict[str, Any]:
         "rationale": result.rationale,
         "is_duplicate": result.is_duplicate,
         "duplicate_of": result.duplicate_of,
+        "strategy": result.strategy,
+        "similar_incident_ids": list(result.similar_incident_ids),
     }
 
 
@@ -144,33 +148,82 @@ def triage_incident(incident_id: str, raw_text: str) -> dict:
 
     **Cuándo usarla**: el cliente LLM debe triar un reporte **nuevo** o recibido
     sin persistir nada; p. ej. para recomendar prioridad/equipo antes de crear un
-    incidente. **Efectos**: **solo lectura**; **no persiste ni modifica estado**;
-    no consulta el repositorio; clasificación determinista
-    (`src.domain.triage_rules`). **Cuándo NO usarla**: si se desea registrar el
+    incidente, con el mismo contrato que REST `POST /triage`, REST
+    `POST /api/v1/incidents/triage` (canónico) y CLI `triage`. **Efectos**:
+    **solo lectura**; **no persiste ni modifica estado**; no crea incidentes;
+    no inventa historial. **Cuándo NO usarla**: si se desea registrar el
     incidente, usar `create_incident`. El cliente usa este docstring como esquema
     semántico para decidir invocación.
 
+    Clasificación: `IncidentService.triage_incident` (no se reimplementa regla
+    alguna por canal) vía `TriageClassifierPort`. Con `LangGraphTriageAgent`
+    (`src.adapters.outbound`, triaje agéntico con LLM; `ChatGoogleGenerativeAI.
+    with_structured_output(...)`; `GEMINI_API_KEY`/`GEMINI_MODEL` sólo leídos en
+    outbound; no se exponen secretos) se consulta **memoria semántica**
+    `IncidentSemanticSearchPort.search_similar` en el nodo
+    `retrieve_similar_incidents` **antes de clasificar** (`query_text` = reporte
+    (+ `title` si aplica); `only_open=false`; `limit=3`; `min_similarity=0.45`;
+    `RESOLVED` incluido; `exclude_incident_id` no requerido; no `DuplicateDetectorPort`;
+    no playbook; no persistencia; historial sólo contexto). Si no hay store, no
+    hay historial, la búsqueda falla/hace timeout/devuelve datos inválidos:
+    `similar_incident_ids=[]`, **sin abortar**, y una falla semántica **no**
+    implica por sí sola `heuristic_fallback`. **Fallback determinista
+    automático** `RuleBasedTriageClassifier` sobre
+    `classify_incident_report` (`src.domain.triage_rules`) común REST/CLI/MCP,
+    no por canal: `strategy="heuristic_fallback"` si falta `GEMINI_API_KEY`
+    (vacía/whitespace/`tu_api_key_de_google_ai_studio`), no hay proveedor, error,
+    timeout, sin cuota, salida no estructurada/incompleta/no `TriageResult`,
+    `SeverityLevel` inválido (fuera `P0/P1/P2/P3`), `TeamName`/`RecommendedTeam`
+    inválido, `recommended_team`/`component`/`duplicate_group_key`/`rationale`
+    inválido, `strategy` desconocida, `similar_incident_ids` no válido,
+    `triage_strategy`, `consistency_ratio` inválido o `None`; `similar=[]`;
+    `consistency_ratio=1.0`; no `INTERNAL_ERROR` por fallo de IA; no `raw_text`
+    echo. `triage_classifier=None` ⇒ baseline pura `classify_incident_report`,
+    `strategy="heuristic"`. No se añade `langchain`/`langgraph` en inbound;
+    sin `raw_text` en salida/errores/logs; no secretos; no `triage_strategy`.
+
     Args:
         incident_id: Identificador no vacío del incidente/reporte; cadena que
-            tras `strip()` no puede quedar vacía (`EMPTY_INCIDENT_ID`). No
-            necesita existir en base de datos.
+            tras `strip()` no puede quedar vacía (`EMPTY_INCIDENT_ID`; vacío
+            `""`, solo espacios, tabulaciones/saltos de línea rechazados **antes
+            de invocar IA**). No necesita existir en base de datos.
         raw_text: Texto crudo del reporte; no vacío tras `strip()`
             (`EMPTY_RAW_TEXT`); longitud máxima 10.000 caracteres tras `strip()`
-            (`RAW_TEXT_TOO_LONG`). Formato libre; el dominio extrae señales.
+            (`RAW_TEXT_TOO_LONG`). Formato libre; no se repite en salida ni en
+            errores. No se registra en logs.
 
     Returns:
-        Diccionario JSON (paridad REST `POST /triage` y CLI `triage`):
-        `incident_id` (str), `severity` (str P0–P3), `component` (str),
-        `recommended_team` (str), `duplicate_group_key` (str), `rationale` (str,
-        explicación determinista de la clasificación).
+        Diccionario JSON serializable (paridad REST `POST /triage`,
+        `POST /api/v1/incidents/triage`, CLI `triage`, `TriageResponse`):
+        `incident_id` (str), `severity` (`SeverityLevel` `P0`/`P1`/`P2`/`P3`),
+        `component` (str no vacío), `recommended_team` (`TeamName`/
+        `RecommendedTeam` `Backend-Core`/`Platform-SRE`/`Data-DBA`/
+        `Security-IAM`), `duplicate_group_key` (str), `rationale` (str,
+        explicación de la clasificación; sin `raw_text` ni secretos),
+        `strategy` (str `heuristic`/`langgraph_agent`/`heuristic_fallback`;
+        nunca `null`; no `triage_strategy`; `heuristic` baseline,
+        `langgraph_agent` clasificación agéntica válida, `heuristic_fallback`
+        respaldo determinista) y `similar_incident_ids` (**lista JSON**
+        `list[str]`, **máximo 3**, IDs reales `SimilarIncidentMatch.incident_id`
+        usados como referencia; orden similitud descendente; `[]` sin
+        historial/falla; no inventados; no `None`; no `title`/`snippet`/
+        `similarity_score`/`status`/`component`; no confundir con `duplicate_of`/
+        `duplicate_group_key`/`is_duplicate`; no se persiste; no influye en
+        duplicado). `consistency_ratio` no se añade en transporte. Sin
+        `triage_strategy`, sin `raw_text`, sin campos extra.
 
     Errors:
         `ToolError` (MCP `is_error=true`, **nunca** a stdout), preservando
         `code`; diagnóstico solo a `sys.stderr`. `ValidationError`
         (`src.application.services`) traducida a `code`: `EMPTY_INCIDENT_ID`
-        (`incident_id` vacío), `EMPTY_RAW_TEXT` (`raw_text` vacío),
-        `RAW_TEXT_TOO_LONG` (>10.000). `INTERNAL_ERROR` ante fallo inesperado.
+        (`incident_id` vacío tras `strip`), `EMPTY_RAW_TEXT` (`raw_text` vacío
+        tras `strip`), `RAW_TEXT_TOO_LONG` (>10.000 tras `strip`); **no**
+        `INTERNAL_ERROR` para validación; no clasificación; **no** se invoca
+        agente ni respaldo para entrada inválida; no `raw_text` en el error.
+        `INTERNAL_ERROR` ante fallo inesperado (persistencia/conectividad no
+        aplican aquí; triaje no persiste; fallo de IA ⇒ fallback, no error).
         El SDK también emite `ToolError` si los argumentos no cumplen el esquema.
+        No se filtran secretos (`GEMINI_API_KEY`, `DATABASE_URL`, credenciales).
     """
     try:
         result = _get_service().triage_incident(incident_id, raw_text)
@@ -193,42 +246,95 @@ def create_incident(
 
     **Cuándo usarla**: el cliente LLM debe dar de alta un incidente con título y
     reporte original. **Efectos**: **persiste/modifica estado**; llama a
-    `IncidentService.create_incident`, que clasifica (`classify_incident_report`),
-    guarda el incidente (`save_incident`) y busca duplicados abiertos
-    (`find_open_duplicates`) en el repositorio configurado (`DATABASE_URL`).
-    **Cuándo NO usarla**: si solo se quiere clasificar sin guardar, usar
-    `triage_incident`. No repite reglas de negocio fuera del dominio. No expone
-    `status` (se crea `OPEN`). El cliente usa este docstring como esquema
-    semántico para decidir invocación.
+    `IncidentService.create_incident`, que clasifica vía `TriageClassifierPort`
+    (no `classify_incident_report` directo), guarda el incidente
+    (`save_incident`), busca duplicados abiertos (`find_open_duplicates` +
+    `DuplicateDetectorPort`; `duplicate_of`/`is_duplicate`) en el repositorio
+    configurado (`IncidentRepositoryPort`; `DATABASE_URL`; sólo composición vía
+    `src.adapters.outbound.factory`; no `sqlite3`/`psycopg`/`PgVector` en
+    inbound) e indexa best-effort (`index_incident`, no aborta; `PgVector`
+    opcional vía `IncidentSemanticSearchPort`). **Cuándo NO usarla**: si solo se
+    quiere clasificar sin guardar, usar `triage_incident`. No repite reglas de
+    negocio fuera del dominio; ningún canal duplica lógica. No expone `status`
+    (se crea `OPEN`; no `status` en MCP); misma paridad que
+    `POST /api/v1/incidents`, CLI `create`. `mcp.tool`. El cliente usa este
+    docstring como esquema semántico para decidir invocación.
+
+    Clasificación: `TriageClassifierPort`. Con `LangGraphTriageAgent`
+    (`src.adapters.outbound`; `GEMINI_API_KEY`/`GEMINI_MODEL` sólo outbound;
+    `ChatGoogleGenerativeAI.with_structured_output(...)`) se consulta
+    **memoria semántica** `IncidentSemanticSearchPort.search_similar` en
+    `retrieve_similar_incidents` **antes de clasificar** (`query_text` = reporte
+    + `title` si aplica; `only_open=false`; `limit=3`; `min_similarity=0.45`;
+    `RESOLVED` incluido; `exclude_incident_id` no requerido; no `DuplicateDetectorPort`;
+    no playbook; no persistencia; historial sólo contexto; la recuperación
+    pre-clasificación es independiente de la indexación `index_incident`
+    posterior y best-effort; `similar` no influye en `is_duplicate`/`duplicate_of`/
+    `duplicate_group_key`). `similar_incident_ids=[]` sin historial/falla;
+    **falla semántica no implica** `heuristic_fallback`. **Fallback determinista
+    automático** `RuleBasedTriageClassifier` sobre `classify_incident_report`
+    común REST/CLI/MCP (no por canal): `strategy="heuristic_fallback"` si falta
+    `GEMINI_API_KEY`, proveedor error/timeout/sin cuota, salida inválida,
+    `SeverityLevel`/`TeamName`/`RecommendedTeam` inválido, `triage_strategy`,
+    `similar_incident_ids` no válido, etc.; `consistency_ratio=1.0`;
+    `strategy="langgraph_agent"` clasificación agéntica válida;
+    `strategy="heuristic"` baseline `triage_classifier=None`. No `raw_text`
+    output/echo/logs; no `triage_strategy`; no secretos. `P0/P1/P2/P3`;
+    `TeamName`/`RecommendedTeam` `Backend-Core`/`Platform-SRE`/`Data-DBA`/
+    `Security-IAM`. `Incident` no persiste `raw_text`, `strategy`,
+    `similar_incident_ids`, `consistency_ratio`, `triage_strategy`. SLA,
+    duplicados (`DuplicateDetectionResult` separado de `TriageResult.strategy`/
+    `similar_incident_ids`) intactos.
 
     Args:
-        title: Título del incidente; no vacío tras `strip()` (`EMPTY_TITLE`).
+        title: Título del incidente; no vacío tras `strip()` (`EMPTY_TITLE`;
+            vacío `""`, solo espacios, tabulaciones/saltos rechazados **antes
+            de invocar IA**; `title.strip` se persiste).
         raw_text: Texto crudo del reporte original; no vacío tras `strip()`
             (`EMPTY_RAW_TEXT`); máximo 10.000 caracteres tras `strip()`
-            (`RAW_TEXT_TOO_LONG`).
-        incident_id: Identificador opcional. Si es `None`, vacío o solo espacios,
-            se autogenera `INC-xxxxxxxx` (`uuid4`). Si se proporciona, tras
-            `strip()` se usa tal cual.
+            (`RAW_TEXT_TOO_LONG`); no se repite en salida ni errores; no se
+            persiste en `TriageResult`/`Incident`; no se registra en logs.
+        incident_id: Identificador opcional. Si es `None` o se omite, se
+            autogenera `INC-xxxxxxxx` (`uuid4`). Si se proporciona, tras
+            `strip()` se usa tal cual; provisto vacío tras `strip()`
+            (`""`, solo espacios, `"\\t\\n"`) → `EMPTY_INCIDENT_ID` (no
+            `INTERNAL_ERROR`); validado **antes de invocar IA**; no autogenerar
+            en vacío.
         created_at: Instante de creación opcional. **ISO-8601**; admite naive
-            (`YYYY-MM-DDTHH:MM:SS`), `Z` y offset con zona horaria, normalizado a
-            UTC naive (`to_naive_utc`). `None`, vacío o se omitido → instante
-            actual (`datetime.now()`). Inválido → `INVALID_CREATED_AT`.
+            (`YYYY-MM-DDTHH:MM:SS`), `Z` y offset con zona horaria, normalizado
+            a UTC naive (`to_naive_utc`). `None` o se omitido → instante actual
+            (`datetime.now()`). Inválido → `INVALID_CREATED_AT`.
 
     Returns:
-        Diccionario JSON (paridad CLI `create`): `incident_id`, `severity`
-        (P0–P3), `component`, `recommended_team`, `duplicate_group_key`,
-        `rationale`, `is_duplicate` (bool), `duplicate_of` (lista de
-        `incident_id` de incidentes abiertos previos con la misma
-        `duplicate_group_key`).
+        Diccionario JSON serializable (paridad `IncidentCreatedResponse`,
+        `IncidentCreationResult`, CLI `create`, `POST /api/v1/incidents`):
+        `incident_id`, `severity` (`P0`/`P1`/`P2`/`P3`), `component`,
+        `recommended_team` (`TeamName`/`RecommendedTeam`), `duplicate_group_key`,
+        `rationale`, `is_duplicate` (bool), `duplicate_of` (lista `list[str]`
+        de `incident_id` abiertos previos con la misma `duplicate_group_key`;
+        no influido por `similar`; no confundir con `similar_incident_ids`),
+        `strategy` (`heuristic`/`langgraph_agent`/`heuristic_fallback`; nunca
+        `null`; no `triage_strategy`) y `similar_incident_ids` (**lista JSON**
+        `list[str]`, **máximo 3**, IDs reales `SimilarIncidentMatch.incident_id`
+        usados como referencia; orden similitud descendente; `[]` sin
+        historial/falla; no inventados; no `None`; no `title`/`snippet`/
+        `similarity_score`/`status`/`component`; no se persiste). Sin `status`,
+        `title`, `created_at`, `raw_text`, `consistency_ratio`, `triage_strategy`.
 
     Errors:
         `ToolError` (MCP `is_error=true`, **nunca** a stdout), preservando
         `code`; diagnóstico solo a `sys.stderr`. `ValidationError` traducida a
         `code`: `EMPTY_TITLE`, `EMPTY_RAW_TEXT`, `RAW_TEXT_TOO_LONG`,
-        `INVALID_CREATED_AT`, `INVALID_STATUS`. `INTERNAL_ERROR` ante fallo de
-        persistencia/conectividad o repositorio no configurado
-        (`RuntimeError`). El SDK también emite `ToolError` por argumentos fuera
-        de esquema. No se filtran secretos.
+        `EMPTY_INCIDENT_ID` (provisto vacío tras `strip`; **no**
+        `INTERNAL_ERROR`; `None`/omitido autogenera), `INVALID_CREATED_AT`;
+        sin `status` (MCP `create_incident` no acepta estado; se crea `OPEN`).
+        **No** `INTERNAL_ERROR` para validación; no clasificación; **no** se
+        invoca agente ni respaldo para entrada inválida; no `raw_text` en
+        errores. `INTERNAL_ERROR` ante fallo de persistencia/conectividad o
+        repositorio no configurado; fallo de IA ⇒ fallback determinista, no
+        error. `_emit_error`; el SDK también emite `ToolError` por argumentos
+        fuera de esquema. No se filtran secretos (`GEMINI_API_KEY`,
+        `DATABASE_URL`, credenciales); sin `langchain`/`langgraph` inbound.
     """
     try:
         result = _get_service().create_incident(

@@ -27,6 +27,8 @@ def test_scenario_1_http_502_payments_outage_classified_as_p0(api_client: TestCl
         "recommended_team",
         "duplicate_group_key",
         "rationale",
+        "strategy",
+        "similar_incident_ids",
     }
     assert body["incident_id"] == "INC-1000"
     assert body["severity"] == "P0"

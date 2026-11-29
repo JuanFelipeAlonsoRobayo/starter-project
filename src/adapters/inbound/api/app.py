@@ -16,14 +16,14 @@ from src.adapters.inbound.api.schemas import (
     TriageRequest,
     TriageResponse,
 )
-from src.adapters.outbound.factory import create_incident_repository
-from src.application.ports import IncidentRepositoryPort
+from src.adapters.outbound.factory import create_incident_repository, create_incident_service
+from src.application.ports import IncidentRepositoryPort, TriageClassifierPort
 from src.application.services import IncidentNotFoundError, IncidentService, ValidationError
 
 VALIDATION_STATUS = {
     "EMPTY_INCIDENT_ID": 422,
     "EMPTY_RAW_TEXT": 422,
-    "RAW_TEXT_TOO_LONG": 400,
+    "RAW_TEXT_TOO_LONG": 422,
     "INVALID_REFERENCE_TIME": 422,
     "REFERENCE_TIME_BEFORE_CREATION": 400,
     "EMPTY_TITLE": 422,
@@ -39,19 +39,35 @@ def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
     )
 
 
-def create_app(incident_repository: IncidentRepositoryPort | None = None) -> FastAPI:
-    """Construye la aplicación HTTP como adaptador delgado sobre IncidentService."""
+def create_app(
+    incident_repository: IncidentRepositoryPort | None = None,
+    triage_classifier: TriageClassifierPort | None = None,
+) -> FastAPI:
+    """Construye la aplicación HTTP como adaptador delgado sobre IncidentService.
+
+    Outbound sólo vía `src.adapters.outbound.factory`. Sin `incident_repository`
+    inyectado => `create_incident_service()` (compone `triage_classifier`, H006).
+    `incident_repository` permite inyección de prueba; `triage_classifier`
+    opcional; no concretos salientes; no `GEMINI_*` inbound; no `langchain`/`langgraph`.
+    `RAW_TEXT_TOO_LONG` -> 422. `strategy` + `similar_incident_ids` aditivos.
+    """
     app = FastAPI(title="IncidentOps API", version="0.1.0")
-    repository = (
-        incident_repository
-        if incident_repository is not None
-        else create_incident_repository()
-    )
-    service = IncidentService(incident_repository=repository)
+    if incident_repository is None and triage_classifier is None:
+        service = create_incident_service()
+    else:
+        repository = (
+            incident_repository
+            if incident_repository is not None
+            else create_incident_repository()
+        )
+        service = IncidentService(
+            incident_repository=repository,
+            triage_classifier=triage_classifier,
+        )
 
     @app.middleware("http")
     async def require_json(request: Request, call_next: Any):
-        if request.method == "POST" and request.url.path == "/triage":
+        if request.method == "POST" and request.url.path in ("/triage", "/api/v1/incidents/triage"):
             content_type = request.headers.get("content-type", "")
             if not content_type.lower().startswith("application/json"):
                 return _error_response(
@@ -61,14 +77,7 @@ def create_app(incident_repository: IncidentRepositoryPort | None = None) -> Fas
                 )
         return await call_next(request)
 
-    @app.post("/triage", response_model=TriageResponse)
-    def triage(payload: TriageRequest) -> TriageResponse | JSONResponse:
-        try:
-            result = service.triage_incident(payload.incident_id, payload.raw_text)
-        except ValidationError as exc:
-            status_code = VALIDATION_STATUS.get(exc.code, 422)
-            return _error_response(status_code, exc.code, exc.message)
-
+    def _triage_response(result) -> TriageResponse:
         return TriageResponse(
             incident_id=result.incident_id,
             severity=result.severity,
@@ -76,7 +85,26 @@ def create_app(incident_repository: IncidentRepositoryPort | None = None) -> Fas
             recommended_team=result.recommended_team,
             duplicate_group_key=result.duplicate_group_key,
             rationale=result.rationale,
+            strategy=result.strategy,
+            similar_incident_ids=list(result.similar_incident_ids),
         )
+
+    def _triage(payload: TriageRequest) -> TriageResponse | JSONResponse:
+        try:
+            result = service.triage_incident(payload.incident_id, payload.raw_text)
+        except ValidationError as exc:
+            status_code = VALIDATION_STATUS.get(exc.code, 422)
+            return _error_response(status_code, exc.code, exc.message)
+        return _triage_response(result)
+
+    # `POST /api/v1/incidents/triage` canónico (FR-031) + `POST /triage` compat (FR-032).
+    @app.post("/api/v1/incidents/triage", response_model=TriageResponse)
+    def triage_v1(payload: TriageRequest) -> TriageResponse | JSONResponse:
+        return _triage(payload)
+
+    @app.post("/triage", response_model=TriageResponse)
+    def triage(payload: TriageRequest) -> TriageResponse | JSONResponse:
+        return _triage(payload)
 
     @app.get(
         "/api/v1/incidents/summary",
@@ -140,6 +168,8 @@ def create_app(incident_repository: IncidentRepositoryPort | None = None) -> Fas
             rationale=result.rationale,
             is_duplicate=result.is_duplicate,
             duplicate_of=result.duplicate_of,
+            strategy=result.strategy,
+            similar_incident_ids=list(result.similar_incident_ids),
         )
 
     @app.get("/api/v1/incidents/{incident_id}/sla", response_model=SLAEvaluationResponse)

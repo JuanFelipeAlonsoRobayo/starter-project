@@ -1,37 +1,28 @@
 <!--
 Sync Impact Report
 ==================
-Versión anterior: sin versión (plantilla sin ratificar) → 1.0.0
-Tipo de bump: MAJOR (ratificación inicial de la constitución oficial)
-  No existía una versión ratificada previa: `.specify/memory/constitution.md`
-  seguía siendo la plantilla y `docs/constitution.md` era el documento informal
-  de referencia. Se adopta 1.0.0 como línea base formal; no hay principios
-  eliminados ni redefinidos de forma incompatible.
-
-Principios (todos nuevos; consolidan `docs/constitution.md` §1–§3):
-  - I. Núcleo Determinista Único (antes §1)
-  - II. Arquitectura Hexagonal Estricta (ADR-003) (antes §2)
-  - III. Gobernanza del Stack Tecnológico (antes §3, parte 1)
-  - IV. Verificación Estática de Fronteras (antes §3, parte 2)
-  - V. Pruebas BDD Obligatorias (antes §3, parte 3)
-
-Secciones añadidas:
-  - Restricciones Adicionales
-  - Flujo de Desarrollo y Puertas de Calidad
-  - Governance
-
+Versión anterior: 1.0.0 → 2.0.0
+Tipo de bump: MAJOR (redefinición parcial del triaje determinista y ampliación
+  de fronteras de arquitectura; nueva obligación verificable para clasificadores
+  con IA). La aprobación estructural procede de ADR-006.
+Principios modificados:
+  - I. Núcleo Determinista Único → I. Núcleo Determinista y Respaldo Garantizado
+  - II. Arquitectura Hexagonal Estricta (ADR-003): se añade `TriageClassifierPort`,
+    `LangGraphTriageAgent` exclusivamente saliente y se ajusta la prohibición
+    de lógica en adaptadores sin permitir dependencias hacia el núcleo.
+  - V. Pruebas BDD Obligatorias: se añade la puerta 100% offline con dobles de
+    prueba para clasificadores con IA.
+Secciones modificadas:
+  - Restricciones Adicionales: fronteras explícitas sobre LLM, LangGraph, MCP
+    y `TriageClassifierPort`; se cita ADR-006.
+  - Flujo de Desarrollo y Puertas de Calidad: no duplicar reglas deterministas
+    fuera del dominio sin contradecir `TriageClassifierPort`.
+  - Governance: versión y fecha de enmienda actualizadas.
+Secciones añadidas: ninguna.
 Secciones eliminadas: ninguna.
-
-Pendientes de seguimiento (no bloquean la ratificación, pero la constitución
-los vuelve exigibles):
-  - `docs/adr/001-*.md` no existe en el repositorio; la constitución cita
-    ADR-001 como decisión de persistencia. Publicar ese ADR.
-  - `ruff` no figura en `pyproject.toml` ni en `uv.lock`: la puerta
-    `uv run ruff check src/` todavía no puede ejecutarse. Añadir la dependencia
-    de desarrollo y la configuración de fronteras.
-  - `src/application/ports.py` y `src/adapters/outbound/` aún no existen y
-    `DATABASE_URL` no se consume en el código: son estado objetivo, no estado
-    actual.
+Pendientes de seguimiento: ninguno introducido por esta enmienda; los ajustes
+  de implementación derivados se siguen fuera de este comando sin alterar la
+  constitución.
 -->
 
 # Constitución de IncidentOps
@@ -43,22 +34,31 @@ actualiza `AGENTS.md`.
 
 ## Core Principles
 
-### I. Núcleo Determinista Único
+### I. Núcleo Determinista y Respaldo Garantizado
 
-- `src/domain/` es la única fuente de verdad para triaje y enrutamiento,
-  severidades P0–P3, política de SLA, escalamiento, equipos válidos, estados y
-  clave de duplicados. Sus módulos canónicos son `models.py`, `triage_rules.py` y
-  `sla_calculator.py`.
-- Las reglas del dominio DEBEN ser funciones puras y deterministas: la misma
-  entrada y el mismo instante de referencia producen siempre el mismo resultado,
-  con independencia del reloj del host, la configuración regional, las variables
-  de entorno, la red o la base de datos. El instante de referencia se recibe como
-  argumento explícito.
+- `src/domain/` es la única fuente de verdad para reglas deterministas de
+  triaje y enrutamiento, severidades P0–P3, política de SLA, escalamiento,
+  equipos válidos, estados y clave de duplicados. Sus módulos canónicos son
+  `models.py`, `triage_rules.py` y `sla_calculator.py`.
+- `src/domain/` permanece 100% puro y determinista: la misma entrada y el mismo
+  instante de referencia producen siempre el mismo resultado, con independencia
+  del reloj del host, la configuración regional, las variables de entorno, la red
+  o la base de datos. El instante de referencia se recibe como argumento
+  explícito.
 - `src/domain/` NO DEBE importar frameworks ni IO: quedan prohibidos FastAPI,
   Pydantic, Typer, `sqlite3`, `uvicorn`, clientes HTTP, `os.environ`, acceso a
-  archivos, red o reloj.
-- Los adaptadores solo traducen entradas, presentan salidas y orquestan casos de
-  uso: NO DEBEN reimplementar, ajustar ni saltarse estas reglas.
+  archivos, red o reloj. También quedan prohibidos SDKs de LLM, `langchain`,
+  `langchain-google-genai`, `langgraph`, MCP y cualquier SDK de clasificador con
+  IA. Ninguna dependencia del dominio apunta hacia aplicación o adaptadores.
+- `src/domain/triage_rules.py::classify_incident_report` DEBE preservarse como
+  función pura y determinista de triaje, sin IO ni dependencias externas, y
+  permanecer como motor baseline y respaldo automático sobre el que opera
+  `RuleBasedTriageClassifier`. La clasificación con IA no sustituye ni contamina
+  este respaldo.
+- Los adaptadores entrantes solo traducen entradas, presentan salidas y
+  orquestan casos de uso; NO DEBEN duplicar lógica entre canales. Los
+  clasificadores con IA definidos en ADR-006 no pueden saltarse el dominio, el
+  puerto `TriageClassifierPort`, el respaldo determinista ni el SLA.
 - La política de SLA vigente (ADR-002) es P0/P1 24/7; P2/P3 de lunes a viernes
   08:00–18:00; el escalamiento se activa al 75 % del tiempo límite y solo sobre
   incidentes no resueltos.
@@ -66,9 +66,10 @@ actualiza `AGENTS.md`.
   actualizar, en el mismo cambio, sus criterios BDD y sus casos de verificación
   asertados.
 
-**Rationale**: un único núcleo determinista permite que web, terminal y el futuro
-MCP compartan exactamente el mismo criterio operativo, y que las reglas se
-verifiquen sin levantar infraestructura.
+**Rationale**: un núcleo puro y un respaldo determinista común permiten que
+web, terminal y MCP compartan una política verificable sin infraestructura,
+mientras ADR-006 permite clasificación semántica sin contaminar el dominio ni
+sacrificar disponibilidad.
 
 ### II. Arquitectura Hexagonal Estricta (ADR-003)
 
@@ -86,9 +87,20 @@ verifiquen sin levantar infraestructura.
   implementación concreta se selecciona en el punto de composición a partir de
   `DATABASE_URL`; el dominio y la aplicación NO DEBEN leer variables de entorno
   ni conocer el motor de persistencia.
-- Ningún adaptador define reglas de negocio ni filtra detalles de transporte o
-  persistencia hacia el centro. El mapeo entre el modelo de dominio y su
-  representación persistida vive en el adaptador saliente.
+- Todo clasificador con IA reside exclusivamente en `src/adapters/outbound/`,
+  implementa `TriageClassifierPort` (definido en `src/application/ports.py`) y
+  depende hacia `src/application/` y `src/domain/`, nunca al revés. Ningún
+  clasificador con IA reside en `src/domain/`, `src/application/` ni en
+  `src/adapters/inbound/`. `LangGraphTriageAgent`, si se adopta según ADR-006,
+  es un adaptador saliente.
+- Los adaptadores no reimplementan reglas deterministas del dominio ni filtran
+  detalles de transporte o persistencia hacia el centro. El mapeo entre el
+  modelo de dominio y su representación persistida vive en el adaptador
+  saliente. La clasificación con IA no autoriza a saltarse `TriageClassifierPort`,
+  reemplazar `classify_incident_report`, contaminar el dominio, alterar el SLA ni
+  suprimir el respaldo determinista.
+- El respaldo determinista es automático y común a REST, CLI y MCP mediante
+  `IncidentService` y `TriageClassifierPort`; no se implementa por canal.
 - La deuda de rendimiento de `src/incident_repository.py` (escaneo completo y
   N+1) es una preocupación del adaptador saliente y se aborda únicamente en su
   fase propia, según ADR-003.
@@ -143,9 +155,22 @@ regla ejecutable, cualquier desvío se detecta antes de la revisión.
 - Las pruebas NO DEBEN depender de red ni de servicios externos: el dominio se
   prueba de forma pura y los adaptadores en proceso. La paridad HTTP/CLI es
   obligatoria para los casos acordados.
+- Todo clasificador con IA DEBE tener pruebas automatizadas 100% offline mediante
+  dobles de prueba. Se DEBE sustituir por dobles al proveedor LLM, al runtime
+  LangGraph, a `IncidentSemanticSearchPort`, a `IncidentRepositoryPort` y a
+  cualquier colaborador externo; no se requieren red, credenciales, cuota LLM,
+  servicios reales ni persistencia externa. Se DEBE probar `TriageClassifierPort`,
+  `LangGraphTriageAgent`, `RuleBasedTriageClassifier`, la validación de salida y
+  el respaldo determinista automático, incluida la operación sin conexión o sin
+  cuota LLM.
+- Toda modificación de `TriageClassifierPort`, `LangGraphTriageAgent`,
+  `RuleBasedTriageClassifier` o `classify_incident_report` DEBE conservar las
+  pruebas de dominio offline, las pruebas de adaptador con dobles y las pruebas
+  de paridad entre canales aplicables.
 
 **Rationale**: las pruebas BDD son el contrato observable del sistema y la única
-evidencia aceptada de que un cambio preserva el comportamiento determinista.
+evidencia aceptada de que un cambio preserva el comportamiento determinista;
+el aislamiento offline evita que la evidencia dependa de proveedores externos.
 
 ## Restricciones Adicionales
 
@@ -153,17 +178,19 @@ evidencia aceptada de que un cambio preserva el comportamiento determinista.
 
   | Capa | Puede importar | No puede importar |
   | --- | --- | --- |
-  | `src/domain/` | biblioteca estándar pura (`datetime`, `typing`, etc.) | `src/application/`, `src/adapters/`, frameworks, IO |
+  | `src/domain/` | biblioteca estándar pura (`datetime`, `typing`, etc.) | `src/application/`, `src/adapters/`, frameworks, IO, SDKs de LLM, `langchain`, `langchain-google-genai`, `langgraph`, MCP |
   | `src/application/` | `src/domain/`, biblioteca estándar | `src/adapters/`, frameworks, SQL |
   | `src/adapters/inbound/` | `src/application/`, `src/domain/`, su framework | reglas de negocio propias |
-  | `src/adapters/outbound/` | `src/application/` (puertos), `src/domain/`, su motor | reglas de negocio propias |
+  | `src/adapters/outbound/` | `src/application/` (puertos), `src/domain/`, su motor | reimplementar reglas deterministas del dominio; contaminar `src/domain/` o `src/application/` |
 
 - Esta constitución describe el estado objetivo. Cuando el repositorio aún no lo
   alcance, la brecha se registra como deuda explícita; no constituye una
   excepción permanente ni autoriza atajos.
-- Las decisiones citadas por esta constitución (ADR-001, ADR-002, ADR-003) DEBEN
-  estar publicadas en `docs/adr/`. Mientras un ADR citado no exista, su contenido
-  normativo es el de esta constitución.
+- Las decisiones citadas por esta constitución (ADR-001, ADR-002, ADR-003,
+  ADR-006) DEBEN estar publicadas en `docs/adr/`. Mientras un ADR citado no
+  exista, su contenido normativo es el de esta constitución. ADR-006 reemplaza
+  parcialmente la exclusividad del triaje por reglas literales; conserva el
+  dominio puro, el respaldo determinista y la arquitectura hexagonal.
 - No hay CI configurado: la verificación es manual mediante los comandos
   documentados. La ausencia de CI no relaja ninguna puerta de calidad.
 - `AGENTS.md` es el registro operativo (comandos, estado, trampas conocidas) y
@@ -174,17 +201,20 @@ evidencia aceptada de que un cambio preserva el comportamiento determinista.
 
 1. Especificar el comportamiento en BDD antes de implementar; si el cambio altera
    arquitectura, stack o persistencia, emitir o actualizar el ADR primero.
-2. Implementar respetando la dirección de dependencias y sin duplicar reglas
-   fuera de `src/domain/`.
+2. Implementar respetando la dirección de dependencias sin duplicar reglas
+   deterministas fuera de `src/domain/`; los clasificadores con IA viven sólo en
+   `src/adapters/outbound/`, implementan `TriageClassifierPort` y conservan el
+   respaldo determinista.
 3. Verificar antes de cerrar el cambio, como mínimo:
    - `uv run ruff check src/`
    - `uv run pytest -v`
    - `uv run python -m src.domain.sla_calculator` y
      `uv run python -m src.domain.triage_rules` cuando se toquen `models.py`,
      `sla_calculator.py` o `triage_rules.py`.
-4. Revisar el cambio contra esta constitución: fronteras intactas, reglas solo en
-   el dominio, dependencias justificadas, ADR cuando corresponda, pruebas
-   trazables y `AGENTS.md` sincronizado.
+4. Revisar el cambio contra esta constitución: fronteras intactas, dominio puro,
+   reglas deterministas sólo en el dominio, clasificadores con IA sólo salientes,
+   fallback garantizado, pruebas offline con dobles, dependencias justificadas,
+   ADR cuando corresponda, pruebas trazables y `AGENTS.md` sincronizado.
 5. Los artefactos normativos (constitución, ADRs y specs) se redactan en español,
    igual que el resto de la documentación del repositorio.
 
@@ -213,4 +243,4 @@ constitución, con alcance y fecha de expiración documentados.
 - Toda infracción detectada se corrige en el cambio que la introdujo; si no es
   posible, se registra como deuda con su ADR y su fecha de resolución.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-11-22
+**Version**: 2.0.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-11-28

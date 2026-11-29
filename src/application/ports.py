@@ -8,6 +8,7 @@ from src.domain.models import (
     Incident,
     IncidentStatus,
     SimilarIncidentMatch,
+    TriageResult,
 )
 
 
@@ -80,6 +81,23 @@ class IncidentSemanticSearchPort(Protocol):
         min_similarity: float = 0.45,
     ) -> list[SimilarIncidentMatch]:
         """Devuelve incidentes similares por similitud coseno, ordenados por `similarity_score` DESC."""
+        ...
+
+
+@runtime_checkable
+class TriageClassifierPort(Protocol):
+    """Puerto de clasificación de triaje definido por la aplicación.
+
+    `classify(incident_id, raw_text) -> TriageResult`. No `async`; no `title`; no
+    `raw_text` en salida ni error; no `triage_strategy`; no `strategy` /
+    `similar_incident_ids` como argumento; no `GEMINI_API_KEY`; no
+    `IncidentSemanticSearchPort` en el puerto (se inyecta aparte al adaptador
+    saliente); no `langchain`/`langgraph`/MCP/Pydantic/SQL/`src.adapters`.
+    `src.application` no importa `RuleBasedTriageClassifier`/`LangGraphTriageAgent`.
+    """
+
+    def classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Clasifica un reporte en un `TriageResult` válido; respaldo determinista garantizado."""
         ...
 
 

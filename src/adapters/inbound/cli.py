@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 
 import typer
 
-from src.adapters.outbound.factory import create_incident_repository
+from src.adapters.outbound.factory import create_incident_repository, create_incident_service
 from src.application.services import (
     IncidentCreationResult,
     IncidentNotFoundError,
@@ -16,7 +16,6 @@ from src.domain.active_summary import ActiveIncidentSummary
 from src.domain.models import SLAEvaluation, TriageResult
 
 app = typer.Typer(help="IncidentOps CLI")
-service = IncidentService()
 
 
 @app.callback()
@@ -33,6 +32,8 @@ def _result_payload(result: TriageResult) -> Dict[str, Any]:
         "recommended_team": result.recommended_team,
         "duplicate_group_key": result.duplicate_group_key,
         "rationale": result.rationale,
+        "strategy": result.strategy,
+        "similar_incident_ids": list(result.similar_incident_ids),
     }
 
 
@@ -71,12 +72,18 @@ def triage(
     raw_text: str = typer.Option(..., "--raw-text", help="Texto crudo del reporte."),
     human: bool = typer.Option(False, "--human", help="Presenta una salida legible."),
 ) -> None:
-    """Clasifica un reporte y muestra su severidad, componente y equipo recomendado."""
+    """Clasifica un reporte y muestra su severidad, componente y equipo recomendado.
+
+    `strategy` (`heuristic`/`langgraph_agent`/`heuristic_fallback`) +
+    `similar_incident_ids` (lista JSON ≤3) aditivos. `ValidationError` -> exit 1.
+    `IncidentService` vía `create_incident_service`. No `triage_strategy`. No `raw_text` echo.
+    """
+    svc = create_incident_service()
     try:
-        result = service.triage_incident(incident_id, raw_text)
+        result = svc.triage_incident(incident_id, raw_text)
     except ValidationError as exc:
         _emit_error(exc.code, exc.message)
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=1)
     except Exception:
         _emit_error("INTERNAL_ERROR", "Error interno inesperado.")
         raise typer.Exit(code=1)
@@ -147,6 +154,8 @@ def _incident_created_payload(result: IncidentCreationResult) -> Dict[str, Any]:
         "rationale": result.rationale,
         "is_duplicate": result.is_duplicate,
         "duplicate_of": result.duplicate_of,
+        "strategy": result.strategy,
+        "similar_incident_ids": list(result.similar_incident_ids),
     }
 
 
@@ -178,7 +187,7 @@ def create(
     ),
 ) -> None:
     """Registra un incidente nuevo y muestra su clasificación y duplicados."""
-    svc = IncidentService(incident_repository=create_incident_repository())
+    svc = create_incident_service()
     try:
         result = svc.create_incident(
             title=title,
