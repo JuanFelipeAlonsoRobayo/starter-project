@@ -3,7 +3,12 @@
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from src.domain.models import Incident
+from src.domain.models import (
+    DuplicateDetectionResult,
+    Incident,
+    IncidentStatus,
+    SimilarIncidentMatch,
+)
 
 
 class IncidentReadPort(Protocol):
@@ -33,9 +38,12 @@ class IncidentRepositoryPort(Protocol):
         ...
 
     def find_open_duplicates(
-        self, duplicate_group_key: str, created_at: datetime, exclude_incident_id: str | None = None
+        self, duplicate_group_key: str, created_at: datetime | None = None, exclude_incident_id: str | None = None
     ) -> list[Incident]:
-        """Incidentes con estado en `OPEN_DUPLICATE_STATUSES` (`src/domain/models.py`) con el mismo grupo de duplicados creados antes de `created_at`; excluye el ID dado."""
+        """Incidentes con estado en `OPEN_DUPLICATE_STATUSES` (`src/domain/models.py`) con el mismo grupo de duplicados; excluye el ID dado.
+
+        `created_at=None` (default) no filtra por antigüedad; con valor, solo incidentes creados antes de `created_at`.
+        """
         ...
 
     def list_active_incidents(
@@ -50,4 +58,37 @@ class IncidentRepositoryPort(Protocol):
 
     def list_incidents(self) -> list[Incident]:
         """Devuelve todos los incidentes (para la ruta de triaje)."""
+        ...
+
+
+@runtime_checkable
+class IncidentSemanticSearchPort(Protocol):
+    """Puerto de búsqueda semántica/vectorial de incidentes (definido por la aplicación)."""
+
+    def index_incident(
+        self, incident_id: str, title: str, raw_text: str, component: str, status: IncidentStatus
+    ) -> None:
+        """Indexa (upsert) un incidente como embedding para búsqueda de similitud."""
+        ...
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: str | None = None,
+        min_similarity: float = 0.45,
+    ) -> list[SimilarIncidentMatch]:
+        """Devuelve incidentes similares por similitud coseno, ordenados por `similarity_score` DESC."""
+        ...
+
+
+@runtime_checkable
+class DuplicateDetectorPort(Protocol):
+    """Puerto de detección de duplicados abiertos; no persiste ni modifica nada."""
+
+    def detect_open_duplicates(
+        self, incident_id: str, title: str, raw_text: str, duplicate_group_key: str
+    ) -> DuplicateDetectionResult:
+        """Detecta duplicados abiertos del incidente."""
         ...

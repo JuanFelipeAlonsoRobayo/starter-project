@@ -102,11 +102,13 @@ class SqliteIncidentRepository:
         return self._row_to_incident(row) if row is not None else None
 
     def find_open_duplicates(
-        self, duplicate_group_key: str, created_at: datetime, exclude_incident_id: Optional[str] = None
+        self, duplicate_group_key: str, created_at: Optional[datetime] = None, exclude_incident_id: Optional[str] = None
     ) -> List[Incident]:
         """Incidentes con estado en `OPEN_DUPLICATE_STATUSES` (constante de dominio en
-        `src/domain/models.py`) con el mismo grupo de duplicados, creados antes de
-        `created_at`; excluye el ID dado; ordenados de menor a mayor antigüedad."""
+        `src.domain.models`) con el mismo grupo de duplicados; excluye el ID dado;
+        ordenados de menor a mayor antigüedad.
+
+        `created_at=None` no filtra por antigüedad; con valor, solo creados antes de `created_at`."""
         placeholders = ", ".join("?" for _ in OPEN_DUPLICATE_STATUSES)
         sql = f"""
             SELECT incident_id, title, component, severity, status, created_at, resolved_at,
@@ -114,13 +116,14 @@ class SqliteIncidentRepository:
             FROM incidents
             WHERE duplicate_group_key = ?
               AND status IN ({placeholders})
-              AND created_at <= ?
             """
         params: Tuple[object, ...] = (
             duplicate_group_key,
             *OPEN_DUPLICATE_STATUSES,
-            created_at.isoformat(),
         )
+        if created_at is not None:
+            sql += " AND created_at <= ?"
+            params += (created_at.isoformat(),)
         if exclude_incident_id:
             sql += " AND incident_id != ?"
             params += (exclude_incident_id,)

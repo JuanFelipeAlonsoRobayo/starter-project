@@ -14,3 +14,7 @@ venv/
 dist/
 *.egg-info/
 .pytest_cache/
+
+# Environment and local databases
+.env
+*.db

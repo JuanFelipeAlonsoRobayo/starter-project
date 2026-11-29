@@ -75,15 +75,15 @@ def test_create_repository_dual_selection(tmp_path: Path) -> None:
         )
 
 
-def test_docker_compose_structure() -> None:
-    """Escenario BDD 4: Orquestación reproducible en 2 contenedores (`api` + `db`) con `docker-compose.yml` (`db` `postgres:16-alpine`, volumen, `pg_isready`; `api` con `DATABASE_URL`, `depends_on: service_healthy`, healthcheck sobre `/health`)."""
+def test_bdd_docker_compose_structure() -> None:
+    """Escenario BDD 4: Orquestación reproducible en 2 contenedores (`api` + `db`) con `docker-compose.yml` (`db` `pgvector/pgvector:pg16`, volumen, `pg_isready`; `api` con `DATABASE_URL`, `depends_on: service_healthy`, healthcheck sobre `/health`)."""
     assert (REPO_ROOT / "Dockerfile").is_file()
     assert (REPO_ROOT / ".dockerignore").is_file()
     assert (REPO_ROOT / "docker-compose.yml").is_file()
     compose = (REPO_ROOT / "docker-compose.yml").read_text()
     assert "services:" in compose
     assert "db:" in compose and "api:" in compose
-    assert "image: postgres:16-alpine" in compose
+    assert "image: pgvector/pgvector:pg16" in compose
     assert "depends_on:" in compose
     assert "condition: service_healthy" in compose
     assert "pg_isready" in compose

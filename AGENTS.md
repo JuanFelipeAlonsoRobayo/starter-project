@@ -3,7 +3,7 @@
 ## Setup and execution
 
 - Work from the repo root; the README's `cd week-1/starter-project` is stale. Use `uv sync`, then `uv run python -m src.<module>`.
-- `docker compose up -d --wait` — levanta los contenedores `api` (FastAPI) y `db` (`postgres:16-alpine`); `GET /health` → 200 `{"status":"ok","database":"connected"}` (per ADR-004, specs/004-postgres-container-runtime/spec.md).
+- `docker compose up -d --wait` — levanta los contenedores `api` (FastAPI) y `db` (`pgvector/pgvector:pg16`); `GET /health` → 200 `{"status":"ok","database":"connected"}` (per ADR-004, specs/004-postgres-container-runtime/spec.md).
 - `[tool.uv] package = false`: this is not an installed package. Do not add `pip install -e .` or package metadata.
 - Runtime dependencies include `fastapi`, `uvicorn`, `pydantic`, `typer`, `tiktoken`, and `psycopg[binary]`; development dependencies include `pytest`, `httpx`, and `ruff`.
 - Always use `uv run` for `src/context_audit.py`: without `tiktoken`, it silently switches to an approximate BPE estimator, making token counts incomparable with the documented `o200k_base` results.

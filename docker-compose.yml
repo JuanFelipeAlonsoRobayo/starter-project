@@ -2,11 +2,13 @@
 # contenedor `db` (PostgreSQL dedicado) + contenedor `api` (FastAPI).
 services:
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: incidentops
       POSTGRES_PASSWORD: incidentops
       POSTGRES_DB: incidentops
+    ports:
+      - "5432:5432"
     volumes:
       - incidentops_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -24,6 +26,9 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://incidentops:incidentops@db:5432/incidentops
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
     healthcheck:
       test:
         - "CMD"

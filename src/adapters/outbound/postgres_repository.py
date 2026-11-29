@@ -119,10 +119,12 @@ class PostgresIncidentRepository:
         return self._row_to_incident(row) if row is not None else None
 
     def find_open_duplicates(
-        self, duplicate_group_key: str, created_at: datetime, exclude_incident_id: Optional[str] = None
+        self, duplicate_group_key: str, created_at: Optional[datetime] = None, exclude_incident_id: Optional[str] = None
     ) -> List[Incident]:
-        """Incidentes con estado en `OPEN_DUPLICATE_STATUSES` con el mismo grupo de duplicados,
-        creados antes de `created_at`; excluye el ID dado; ordenados de menor a mayor antigüedad."""
+        """Incidentes con estado en `OPEN_DUPLICATE_STATUSES` con el mismo grupo de duplicados;
+        excluye el ID dado; ordenados de menor a mayor antigüedad.
+
+        `created_at=None` no filtra por antigüedad; con valor, solo creados antes de `created_at`."""
         placeholders = ", ".join(["%s"] * len(OPEN_DUPLICATE_STATUSES))
         sql_text = f"""
             SELECT incident_id, title, component, severity, status, created_at, resolved_at,
@@ -130,13 +132,14 @@ class PostgresIncidentRepository:
             FROM incidents
             WHERE duplicate_group_key = %s
               AND status IN ({placeholders})
-              AND created_at <= %s
             """
         params: Tuple[object, ...] = (
             duplicate_group_key,
             *OPEN_DUPLICATE_STATUSES,
-            created_at.isoformat(),
         )
+        if created_at is not None:
+            sql_text += " AND created_at <= %s"
+            params += (created_at.isoformat(),)
         if exclude_incident_id:
             sql_text += " AND incident_id != %s"
             params += (exclude_incident_id,)

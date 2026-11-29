@@ -45,7 +45,7 @@ from src.application.services import (
     ValidationError,
 )
 from src.domain.active_summary import ActiveIncidentSummary
-from src.domain.models import SLAEvaluation, TriageResult
+from src.domain.models import SLAEvaluation, SimilarIncidentMatch, TriageResult
 
 # --- stderr-only logging; nunca stdout ---------------------------------------
 logging.basicConfig(
@@ -392,6 +392,82 @@ def check_health() -> dict:
     if healthy:
         return {"status": "ok", "database": "connected"}
     return {"status": "error", "database": "unavailable"}
+
+
+@mcp.tool()
+def search_similar_incidents(query: str, limit: int = 5, only_open: bool = True) -> dict:
+    """Busca incidentes similares por **similitud coseno** sobre embeddings `pgvector`. **Solo lectura**.
+
+    **Cuándo usarla**: el cliente LLM quiere encontrar incidentes previos
+    parecidos (posibles duplicados, misma causa raíz, contexto) dado un texto
+    libre, sin crear ni modificar nada. **Efectos**: **solo lectura**; no crea
+    ni modifica incidentes; no re-clasifica; no escribe en el store. Delega en
+    `IncidentService.search_similar_incidents`, que embebe `query`, compara con
+    la columna `embedding vector(768)` de `incident_embeddings` en PostgreSQL +
+    `pgvector`, calcula `similarity_score = 1 - (embedding <=> q)` (distancia
+    coseno pgvector; 1 = idéntico, 0 = ortogonal), filtra, ordena y limita.
+    Resultado determinista dado el índice. **Cuándo NO usarla**: para registrar
+    (`create_incident`), clasificar (`triage_incident`) o resumir activos
+    (`get_active_incidents_summary`). Requiere store vectorial configurado
+    (`IncidentSemanticSearchPort`/`PgVectorIncidentSemanticStore`; `DATABASE_URL`
+    PostgreSQL + `GEMINI_API_KEY`); el cliente usa este docstring como esquema
+    semántico para decidir invocación.
+
+    Args:
+        query: Texto de búsqueda; **no vacío tras `strip()`** (`EMPTY_QUERY`);
+            se hace `strip()` antes de embeber; formato libre (español/inglés).
+        limit: Máximo de resultados; **entero `> 0`** (default `5`);
+            `limit <= 0` → `INVALID_LIMIT`. Ordenados por `similarity_score` DESC.
+        only_open: `True` (default) filtra `status IN ('OPEN','IN_PROGRESS',
+            'ESCALATION_REQUIRED')`; `False` incluye también `RESOLVED`. No
+            filtra por `component` en esta herramienta.
+
+    Returns:
+        Diccionario JSON serializable. Campo `results`: lista (vacía→`[]`) de
+        objetos con **`incident_id`** (str), **`title`** (str), **`component`**
+        (str), **`status`** (`OPEN`|`IN_PROGRESS`|`ESCALATION_REQUIRED`|
+        `RESOLVED`), **`similarity_score`** (float; coseno `1 - (embedding <=>
+        q)`, mayor = más similar), **`snippet`** (str; fragmento compacto de
+        `raw_text`, sin campos adicionales sensibles). Se incluyen también
+        `query` (str), `count` (int) y `only_open` (bool).
+
+    Errors:
+        `ToolError` (MCP `is_error=true`, **nunca** a stdout); diagnóstico solo
+        a `sys.stderr`. `ValidationError` (`src.application.services`) traducida
+        a `code`: `EMPTY_QUERY` (`query` vacía/`strip`), `INVALID_LIMIT`
+        (`limit <= 0` o no entero), `SEMANTIC_STORE_NOT_CONFIGURED` (store
+        vectorial no configurado). `INTERNAL_ERROR` ante fallo del store
+        vectorial no disponible, conectividad/DB o error inesperado. El SDK
+        emite `ToolError` por argumentos fuera de esquema. No se filtran
+        secretos (`GEMINI_API_KEY`, `DATABASE_URL`, credenciales).
+    """
+    try:
+        results = _get_service().search_similar_incidents(
+            query=query, limit=limit, only_open=only_open
+        )
+    except ValidationError as exc:
+        raise _emit_error("search_similar_incidents", exc.code, exc.message) from exc
+    except Exception as exc:
+        _log.info("tool=search_similar_incidents error=%s", exc)
+        raise ToolError("INTERNAL_ERROR: Error interno inesperado.") from exc
+    clean_query = query.strip() if isinstance(query, str) else query
+    return {
+        "query": clean_query,
+        "count": len(results),
+        "only_open": only_open,
+        "results": [_similar_incident_payload(match) for match in results],
+    }
+
+
+def _similar_incident_payload(match: SimilarIncidentMatch) -> dict[str, Any]:
+    return {
+        "incident_id": match.incident_id,
+        "title": match.title,
+        "component": match.component,
+        "status": match.status,
+        "similarity_score": match.similarity_score,
+        "snippet": match.snippet,
+    }
 
 
 # --- Punto de entrada: transporte stdio por defecto ---------------------------
