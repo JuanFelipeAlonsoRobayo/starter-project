@@ -30,7 +30,7 @@ from src.domain.models import DuplicateDetectionResult, SimilarIncidentMatch
 
 # --- Parámetros semánticos ----------------------------------------------------
 SEMANTIC_LIMIT = 5
-SEMANTIC_MIN_SIMILARITY = 0.50
+SEMANTIC_MIN_SIMILARITY = 0.68
 
 # --- Estrategias (DuplicateDetectionResult.strategy) --------------------------
 STRATEGY_HEURISTIC = "heuristic"
@@ -121,9 +121,11 @@ class LangGraphDuplicateDetector(DuplicateDetectorPort):
         fallback_detector: DuplicateDetectorPort | None = None,
         repository: IncidentRepositoryPort | None = None,
         verifier: _Verifier | None = None,
+        min_similarity: float = SEMANTIC_MIN_SIMILARITY,
     ) -> None:
         self._semantic_store = semantic_store
         self._verifier = verifier
+        self._min_similarity = min_similarity
         if fallback_detector is not None:
             self._fallback_detector: DuplicateDetectorPort = fallback_detector
         elif repository is not None:
@@ -198,7 +200,7 @@ class LangGraphDuplicateDetector(DuplicateDetectorPort):
                 limit=SEMANTIC_LIMIT,
                 only_open=True,
                 exclude_incident_id=state["incident_id"],
-                min_similarity=SEMANTIC_MIN_SIMILARITY,
+                min_similarity=self._min_similarity,
             )
         except Exception as exc:  # cualquier excepción del store -> fallback
             _log.warning("error en store semántico; fallback heurístico: %s", exc)

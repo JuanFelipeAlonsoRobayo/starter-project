@@ -1,20 +1,40 @@
-# Universal
+# Universal / OS / IDEs
 .DS_Store
 Thumbs.db
 *.tmp
 *.swp
+*.swo
 .vscode/
 .idea/
 
-# Python
+# Python / Testing / Linters
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .venv/
 venv/
 dist/
+build/
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
-# Environment and local databases
+# Environment & Secrets (never commit credentials)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+secrets/
+
+# Local databases, MLflow & temporary eval reports
 *.db
+*.sqlite
+*.sqlite3
+mlruns/
+mlartifacts/
+evals/*_report.md

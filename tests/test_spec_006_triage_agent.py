@@ -54,8 +54,6 @@ from src.domain.models import (
     DuplicateDetectionResult,
     Incident,
     IncidentStatus,
-    RecommendedTeam,
-    SeverityLevel,
     SimilarIncidentMatch,
     TriageResult,
 )
