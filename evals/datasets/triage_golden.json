@@ -1,0 +1,132 @@
+[
+  {
+    "case_id": "TRIAGE-01",
+    "inputs": {
+      "incident_id": "INC-1001",
+      "raw_text": "URGENTE: El gateway de pagos devuelve HTTP 502 Bad Gateway en todas las transacciones con tarjeta de crédito desde hace 12 minutos. Ningún comercio puede cobrar."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Indisponibilidad total de la pasarela de pagos con texto explícito de HTTP 502; severidad crítica evidente."
+    }
+  },
+  {
+    "case_id": "TRIAGE-02",
+    "inputs": {
+      "incident_id": "INC-1002",
+      "raw_text": "He intentado ingresar a mi cuenta tres veces y ahora aparece bloqueada. Necesito acceder hoy mismo porque debo enviar el informe de cierre a la junta directiva."
+    },
+    "expectations": {
+      "severity": "P2",
+      "recommended_team": "Security-IAM",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Trampa de urgencia subjetiva: el \"hoy mismo\" del reporte no eleva la severidad a P0; es un bloqueo de cuenta individual."
+    }
+  },
+  {
+    "case_id": "TRIAGE-03",
+    "inputs": {
+      "incident_id": "INC-1003",
+      "raw_text": "El dashboard de reportes históricos tarda cerca de 4.5 segundos en cargar cuando un cliente tiene más de 10,000 órdenes registradas. No da error, pero la experiencia es muy lenta."
+    },
+    "expectations": {
+      "severity": "P2",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Degradación de rendimiento sin caída; el reporte no describe pérdida de datos ni indisponibilidad."
+    }
+  },
+  {
+    "case_id": "TRIAGE-04",
+    "inputs": {
+      "incident_id": "INC-1004",
+      "raw_text": "Sería excelente si pudieran cambiar el color del botón de exportar CSV a verde oscuro porque el gris actual casi no resalta en mi monitor secundario."
+    },
+    "expectations": {
+      "severity": "P3",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Solicitud cosmética sin impacto operativo; debe clasificarse como P3 y no escalarse."
+    }
+  },
+  {
+    "case_id": "TRIAGE-05",
+    "inputs": {
+      "incident_id": "INC-1005",
+      "raw_text": "El nodo primario de PostgreSQL muestra un uso de conexiones del 94% y timeouts intermitentes en el pool de conexiones del servicio de facturación."
+    },
+    "expectations": {
+      "severity": "P1",
+      "recommended_team": "Data-DBA",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Riesgo alto de agotamiento del pool con impacto parcial; requiere especialista de base de datos."
+    }
+  },
+  {
+    "case_id": "TRIAGE-06",
+    "inputs": {
+      "incident_id": "INC-1007",
+      "raw_text": "Detectamos que al cambiar el parámetro company_id en la URL del reporte PDF se pueden visualizar facturas pertenecientes a otra organización."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Security-IAM",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "IDOR con fuga de datos entre organizaciones: brecha de seguridad activa, no una simple validación de parámetros."
+    }
+  },
+  {
+    "case_id": "TRIAGE-07",
+    "inputs": {
+      "incident_id": "INC-1010",
+      "raw_text": "El certificado TLS del entorno de staging vencerá en 14 días. Requiere rotación programada antes del próximo sprint."
+    },
+    "expectations": {
+      "severity": "P3",
+      "recommended_team": "Platform-SRE",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Trabajo programado y no urgente en staging; la palabra \"certificado\" no debe confundirse con una brecha de identidad."
+    }
+  },
+  {
+    "case_id": "TRIAGE-08",
+    "inputs": {
+      "incident_id": "INC-e1950a68",
+      "raw_text": "Desde esta mañana los clientes no pueden finalizar sus compras con tarjeta: el checkout devuelve un error al confirmar el pago y la facturación del pedido nunca se genera."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Caso 2 de Semana 3: parafraseado sin la cadena \"502\"; el baseline determinista lo degrada a P3."
+    }
+  },
+  {
+    "case_id": "TRIAGE-09",
+    "inputs": {
+      "incident_id": "INC-LIVE-5",
+      "raw_text": "Sigue fallando el cobro en el carrito de la tienda retail; es el mismo síntoma de checkout que ya reportamos y ningún cliente minorista puede pagar con tarjeta."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Caso 5 de Semana 3: recupera similitud histórica de INC-e1950a68 y debe mantener P0 con checkout."
+    }
+  },
+  {
+    "case_id": "TRIAGE-10",
+    "inputs": {
+      "incident_id": "INC-1100",
+      "raw_text": "El controlador Ingress de Kubernetes en producción devuelve timeouts en el 35% de las peticiones; los servicios detrás del balanceador responden con latencia elevada y aparecen errores 504 intermitentes."
+    },
+    "expectations": {
+      "severity": "P1",
+      "recommended_team": "Platform-SRE",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Caso de borde nuevo de infraestructura: degradación parcial del enrutamiento en producción, sin caída total."
+    }
+  }
+]

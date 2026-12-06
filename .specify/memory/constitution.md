@@ -1,28 +1,26 @@
 <!--
 Sync Impact Report
 ==================
-Versión anterior: 1.0.0 → 2.0.0
-Tipo de bump: MAJOR (redefinición parcial del triaje determinista y ampliación
-  de fronteras de arquitectura; nueva obligación verificable para clasificadores
-  con IA). La aprobación estructural procede de ADR-006.
+Versión anterior: 2.0.0 → 2.1.0
+Tipo de bump: MINOR (nuevo principio y expansión material de las puertas de
+  calidad). La aprobación estructural procede de ADR-007.
 Principios modificados:
-  - I. Núcleo Determinista Único → I. Núcleo Determinista y Respaldo Garantizado
-  - II. Arquitectura Hexagonal Estricta (ADR-003): se añade `TriageClassifierPort`,
-    `LangGraphTriageAgent` exclusivamente saliente y se ajusta la prohibición
-    de lógica en adaptadores sin permitir dependencias hacia el núcleo.
-  - V. Pruebas BDD Obligatorias: se añade la puerta 100% offline con dobles de
-    prueba para clasificadores con IA.
+  - VI. Evaluación Aislada de Agentes (ADR-007): principio nuevo; residencia
+    obligatoria en `evals/`, prohibición de `mlflow` vía Ruff `TID251` en las
+    capas hexagonales, evaluación contra contenedores `profiles: ["eval"]`,
+    scorers deterministas más LLM-as-a-Judge con `GEMINI_JUDGE_MODEL`, pruebas
+    unitarias 100% offline y auditoría periódica contra juicio humano.
+  - I–V: sin cambios de texto normativo.
 Secciones modificadas:
-  - Restricciones Adicionales: fronteras explícitas sobre LLM, LangGraph, MCP
-    y `TriageClassifierPort`; se cita ADR-006.
-  - Flujo de Desarrollo y Puertas de Calidad: no duplicar reglas deterministas
-    fuera del dominio sin contradecir `TriageClassifierPort`.
-  - Governance: versión y fecha de enmienda actualizadas.
-Secciones añadidas: ninguna.
+  - Restricciones Adicionales: fila de frontera para `evals/` y prohibición de
+    `mlflow` en `src/domain/`, `src/application/` y `src/adapters/inbound/`;
+    se cita ADR-007.
+  - Flujo de Desarrollo y Puertas de Calidad: puerta de evaluación aislada.
+  - Governance: revisión de cumplimiento contra seis principios y vigencia en
+    cada hito del roadmap.
+Secciones añadidas: Principio VI.
 Secciones eliminadas: ninguna.
-Pendientes de seguimiento: ninguno introducido por esta enmienda; los ajustes
-  de implementación derivados se siguen fuera de este comando sin alterar la
-  constitución.
+Pendientes de seguimiento: ninguno.
 -->
 
 # Constitución de IncidentOps
@@ -172,25 +170,68 @@ regla ejecutable, cualquier desvío se detecta antes de la revisión.
 evidencia aceptada de que un cambio preserva el comportamiento determinista;
 el aislamiento offline evita que la evidencia dependa de proveedores externos.
 
+### VI. Evaluación Aislada de Agentes (ADR-007)
+
+- Todo código de evaluación —datasets, scorers, runners, configuración de
+  experimentos y reportes— reside exclusivamente en `evals/`, fuera de
+  `src/domain/`, `src/application/` y `src/adapters/`. `evals/` consume los
+  contratos públicos y los adaptadores del producto; NO DEBE reimplementar
+  reglas de negocio, importar módulos internos para sustituirlos ni modificar
+  el comportamiento del triaje.
+- La plataforma de evaluación es un consumidor externo, nunca una dependencia
+  del producto: `src/domain/`, `src/application/` y `src/adapters/inbound/`
+  NO DEBEN importar `mlflow` ni librerías equivalentes de evaluación u
+  observabilidad de LLM. La prohibición DEBE estar codificada como regla
+  `TID251` de Ruff en las tres capas y una violación DEBE fallar
+  `uv run ruff check src/`. Añadir, retirar o debilitar esa regla constituye
+  un cambio de gobernanza y requiere ADR y enmienda de esta constitución.
+- Las evaluaciones se ejecutan contra contenedores dedicados declarados bajo
+  `profiles: ["eval"]` (`db-eval` y `mlflow`), con volumen y credenciales
+  propios. NO DEBEN alterar la base de datos operativa `db`, compartir su
+  volumen o su URL, ni formar parte del arranque por defecto del runtime.
+- Toda evaluación de agentes DEBE combinar scorers deterministas sobre los
+  contratos estructurados de triaje con `LLM-as-a-Judge` parametrizado mediante
+  `GEMINI_JUDGE_MODEL`. Los veredictos del juez NO sustituyen las métricas
+  exactas ni el respaldo determinista; el modelo del juez se configura sólo en
+  el plano de evaluación y nunca en `src/domain/` ni `src/application/`.
+- La lógica de evaluación DEBE tener pruebas unitarias 100% offline en
+  `tests/`, con dobles de prueba para el proveedor LLM y para cualquier
+  servicio externo; no se admiten red, credenciales, cuota ni contenedores
+  reales en esas pruebas. La ejecución contra la plataforma de evaluación es
+  una verificación separada y reproducible, no parte de la suite de aceptación
+  por defecto.
+- Las métricas, el juez y los datasets DEBEN auditarse periódicamente contra
+  juicio humano; la periodicidad, la muestra revisada y sus resultados DEBEN
+  quedar registrados en los artefactos de evaluación. Un cambio de dataset,
+  scorer o modelo del juez DEBE conservar la comparabilidad con la línea base
+  determinista o declarar explícitamente la ruptura.
+
+**Rationale**: separar la evaluación del núcleo permite medir la calidad del
+agente sin introducir dependencias ni IO en el producto, y hace que la evidencia
+sobre su superioridad sea reproducible y verificable en lugar de anecdótica.
+
 ## Restricciones Adicionales
 
 - Fronteras de importación permitidas por capa:
 
   | Capa | Puede importar | No puede importar |
   | --- | --- | --- |
-  | `src/domain/` | biblioteca estándar pura (`datetime`, `typing`, etc.) | `src/application/`, `src/adapters/`, frameworks, IO, SDKs de LLM, `langchain`, `langchain-google-genai`, `langgraph`, MCP |
-  | `src/application/` | `src/domain/`, biblioteca estándar | `src/adapters/`, frameworks, SQL |
-  | `src/adapters/inbound/` | `src/application/`, `src/domain/`, su framework | reglas de negocio propias |
+  | `src/domain/` | biblioteca estándar pura (`datetime`, `typing`, etc.) | `src/application/`, `src/adapters/`, frameworks, IO, SDKs de LLM, `langchain`, `langchain-google-genai`, `langgraph`, MCP, `mlflow` |
+  | `src/application/` | `src/domain/`, biblioteca estándar | `src/adapters/`, frameworks, SQL, `mlflow` |
+  | `src/adapters/inbound/` | `src/application/`, `src/domain/`, su framework | reglas de negocio propias, `mlflow` o herramientas de evaluación |
   | `src/adapters/outbound/` | `src/application/` (puertos), `src/domain/`, su motor | reimplementar reglas deterministas del dominio; contaminar `src/domain/` o `src/application/` |
+  | `evals/` | contratos públicos del producto, `mlflow`, datasets y scorers propios | modificar `src/`, reimplementar reglas de negocio, tocar la base operativa `db` o convertirse en dependencia del producto |
 
 - Esta constitución describe el estado objetivo. Cuando el repositorio aún no lo
   alcance, la brecha se registra como deuda explícita; no constituye una
   excepción permanente ni autoriza atajos.
 - Las decisiones citadas por esta constitución (ADR-001, ADR-002, ADR-003,
-  ADR-006) DEBEN estar publicadas en `docs/adr/`. Mientras un ADR citado no
-  exista, su contenido normativo es el de esta constitución. ADR-006 reemplaza
-  parcialmente la exclusividad del triaje por reglas literales; conserva el
-  dominio puro, el respaldo determinista y la arquitectura hexagonal.
+  ADR-006, ADR-007) DEBEN estar publicadas en `docs/adr/`. Mientras un ADR
+  citado no exista, su contenido normativo es el de esta constitución. ADR-006
+  reemplaza parcialmente la exclusividad del triaje por reglas literales;
+  conserva el dominio puro, el respaldo determinista y la arquitectura
+  hexagonal. ADR-007 sitúa la evaluación en `evals/` y en contenedores
+  `profiles: ["eval"]`, sin acoplar el núcleo ni alterar la base operativa.
 - No hay CI configurado: la verificación es manual mediante los comandos
   documentados. La ausencia de CI no relaja ninguna puerta de calidad.
 - `AGENTS.md` es el registro operativo (comandos, estado, trampas conocidas) y
@@ -211,10 +252,16 @@ el aislamiento offline evita que la evidencia dependa de proveedores externos.
    - `uv run python -m src.domain.sla_calculator` y
      `uv run python -m src.domain.triage_rules` cuando se toquen `models.py`,
      `sla_calculator.py` o `triage_rules.py`.
+   - La suite de evaluación, cuando el cambio afecte a clasificadores, scorers
+     o datasets, se ejecuta sólo contra los contenedores `profiles: ["eval"]`,
+     nunca contra la base operativa `db`.
 4. Revisar el cambio contra esta constitución: fronteras intactas, dominio puro,
    reglas deterministas sólo en el dominio, clasificadores con IA sólo salientes,
-   fallback garantizado, pruebas offline con dobles, dependencias justificadas,
-   ADR cuando corresponda, pruebas trazables y `AGENTS.md` sincronizado.
+   fallback garantizado, pruebas offline con dobles, evaluación confinada a
+   `evals/` con scorers deterministas y juez parametrizado, contenedores de
+   evaluación aislados de `db`, auditoría humana registrada, dependencias
+   justificadas, ADR cuando corresponda, pruebas trazables y `AGENTS.md`
+   sincronizado.
 5. Los artefactos normativos (constitución, ADRs y specs) se redactan en español,
    igual que el resto de la documentación del repositorio.
 
@@ -236,11 +283,11 @@ constitución, con alcance y fecha de expiración documentados.
   principios o reglas de gobernanza; MINOR por nuevo principio, sección o
   expansión material de una guía existente; PATCH por aclaraciones, correcciones
   de redacción o refinamientos no semánticos.
-- **Revisión de cumplimiento**: cada cambio se revisa contra los cinco
+- **Revisión de cumplimiento**: cada cambio se revisa contra los seis
   principios. Un cambio que no cumpla las puertas de calidad no se integra. Al
-  cierre de cada hito del roadmap (H001–H004) se revisa la vigencia de esta
+  cierre de cada hito del roadmap vigente se revisa la vigencia de esta
   constitución y se enmienda si el estado objetivo ya se alcanzó o cambió.
 - Toda infracción detectada se corrige en el cambio que la introdujo; si no es
   posible, se registra como deuda con su ADR y su fecha de resolución.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-11-28
+**Version**: 2.1.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-06

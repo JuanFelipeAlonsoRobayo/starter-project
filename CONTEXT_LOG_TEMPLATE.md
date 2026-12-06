@@ -1,7 +1,7 @@
 # Bitácora de Ingeniería de Prompts y Contexto — Semana 1 (`CONTEXT_LOG.md`)
 
-**Estudiante(s)**: `[Nombre completo]`  
-**Fecha**: `[YYYY-MM-DD]`  
+**Estudiante(s)**: `[Nombre completo]`
+**Fecha**: `[YYYY-MM-DD]`
 **Modelos / Asistentes Utilizados**: `[Ej. Claude 4.5/5, GPT-4o/5, Gemini 2.5 Pro/Flash, etc.]`
 
 ---
