@@ -10,6 +10,7 @@ Hitos de evolución del producto y su operación, ordenados por valor entregado.
 | **H004 — Persistencia dedicada y runtime en contenedores** | Hacer reproducible la ejecución del servicio y su entorno de datos. | Arranque en contenedores con base de datos relacional dedicada y verificación real de conectividad operativa. |
 | **Hito 006 — Triaje Agéntico con Respaldo Determinista** | Sustituir las reglas literales de severidad, componente, equipo y clave de correlación por un agente inteligente que usa incidentes similares como referencia, preservando el motor determinista como respaldo automático. | Triaje agéntico con historial similar y fallback determinista automático disponible en REST, CLI y MCP. |
 | **Hito 007 — Evaluación Sistemática de Agentes (Graders & Evals)** | Disponer de una suite reproducible que compare cuantitativamente los clasificadores deterministas heredados frente a los agentes LangGraph en métricas exactas y calidad de justificación (LLM-as-a-Judge). | Evaluación autohospedada en contenedores con resultados comparables y auditables entre baseline determinista y agente. |
+| **Hito 008 — Endurecimiento de Seguridad en Adaptadores y Quality Gates** | Defender los vectores V1–V4 (guardrails de agentes, mínimo privilegio MCP, seguridad HTTP/contenedor y compuertas estáticas CI) desde los adaptadores, sin contaminar el núcleo. | Agentes y fronteras con guardrails deterministas y denegación por defecto, `src/domain/` 100 % puro y compuertas estáticas que bloquean regresiones de seguridad. |
 
 ## Secuencia propuesta
 
