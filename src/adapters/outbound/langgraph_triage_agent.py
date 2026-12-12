@@ -33,6 +33,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.application.ports import IncidentSemanticSearchPort, TriageClassifierPort
 from src.domain.models import (
     RecommendedTeam,
@@ -134,6 +135,7 @@ class LangGraphTriageAgent(TriageClassifierPort):
         min_similarity: float = SEMANTIC_MIN_SIMILARITY,
         only_open: bool = ONLY_OPEN_HISTORY,
     ) -> None:
+        configure_mlflow_tracing()
         self._semantic_store = semantic_store
         self._fallback = fallback or RuleBasedTriageClassifier(strategy=STRATEGY_HEURISTIC_FALLBACK)
         self._reason_runnable = reason_runnable

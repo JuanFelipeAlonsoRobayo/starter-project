@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SqliteIncidentRepository
 from src.application.ports import DuplicateDetectorPort, IncidentRepositoryPort, TriageClassifierPort
@@ -99,6 +100,7 @@ def create_incident_service() -> IncidentService:
       intactos; no `triage_strategy`; no `raw_text`. `factory` sole selection.
     """
     load_dotenv_if_needed()
+    configure_mlflow_tracing()
     database_url = os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
     repository = create_repository(database_url)
 

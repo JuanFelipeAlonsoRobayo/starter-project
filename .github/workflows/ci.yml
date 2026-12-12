@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "entregable-*"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  quality:
+    name: Lint, tests and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync
+
+      - name: Ruff
+        run: uv run ruff check src/ evals/ tests/
+
+      - name: Pytest with coverage gate
+        run: >-
+          uv run pytest -v
+          --cov=src/domain
+          --cov=src/application
+          --cov-report=term-missing
+          --cov-fail-under=80
+
+      - name: Validate Docker Compose eval profile
+        run: docker compose --profile eval config -q

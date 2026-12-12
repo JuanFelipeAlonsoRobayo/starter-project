@@ -249,9 +249,13 @@ def test_duplicado_parafraseado_marca_duplicate_aunque_distinta_duplicate_group_
     # El verificador se invocó exactamente una vez: sólo cuando hubo candidatos (INC-3202).
     assert verifier.llm_calls == 1
     prompt = verifier.received_prompts[-1]
-    assert isinstance(prompt, str)
-    assert INC_3201_ID in prompt  # INC-3201 fue candidato recuperado
-    assert INC_3202_ID in prompt  # el incidente nuevo se pasa al verificador
+    assert isinstance(prompt, list)  # SystemMessage + HumanMessage (contenido no confiable)
+    prompt_text = "\n".join(
+        str(getattr(message, "content", "")) for message in prompt
+    )
+    assert "no confiable" in prompt_text  # instrucción antiinyección en SystemMessage
+    assert INC_3201_ID in prompt_text  # INC-3201 fue candidato recuperado
+    assert INC_3202_ID in prompt_text  # el incidente nuevo se pasa al verificador
 
 
 # =============================================================================
@@ -559,6 +563,7 @@ def test_mcp_tools_invocacion_directa_offline(monkeypatch: pytest.MonkeyPatch) -
             "status",
             "similarity_score",
             "snippet",
+            "untrusted_content_warning",
         }
 
     # --- get_active_incidents_summary ---------------------------------------
@@ -570,6 +575,7 @@ def test_mcp_tools_invocacion_directa_offline(monkeypatch: pytest.MonkeyPatch) -
         "component",
         "total_active",
         "breached_count",
+        "untrusted_content_warning",
         "incidents",
     }
     assert summary["total_active"] >= 2
